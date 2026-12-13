@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Магия — IvRevver</title>
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/vendor/themes/flatly.min.css">
+  <link rel="stylesheet" href="/assets/css/theme.css">
+</head>
+<body>
+  <main class="container py-5">
+    <a href="/">← На главную</a>
+    <section class="py-5" aria-labelledby="magic-title">
+      <h1 id="magic-title">Магия</h1>
+      {% if user %}
+        <p>Привет, {{ user.name }}! Вы вошли через Яндекс.</p>
+        <p>Секретная страница готова — здесь скоро появится игра.</p>
+        <form action="{{ url_for('logout') }}" method="post">
+          <button class="btn btn-outline-primary" type="submit">Выйти</button>
+        </form>
+      {% else %}
+        <p>Войдите через Яндекс, чтобы открыть секретную страницу.</p>
+        <a class="btn btn-primary" href="{{ url_for('yandex_login') }}">Войти через Яндекс</a>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
