@@ -2,12 +2,14 @@
 
 import json
 import os
+import re
 import secrets
+from http.client import HTTPException
 from urllib.error import URLError, HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from flask import Flask, abort, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, session, url_for
 
 app = Flask(__name__, static_folder="assets", static_url_path="/assets")
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "local-development-key-change-me")
@@ -21,6 +23,18 @@ YANDEX_CLIENT_SECRET = os.environ.get("YANDEX_CLIENT_SECRET")
 YANDEX_AUTHORIZE_URL = "https://oauth.yandex.ru/authorize"
 YANDEX_TOKEN_URL = "https://oauth.yandex.ru/token"
 YANDEX_PROFILE_URL = "https://login.yandex.ru/info?format=json"
+YANDEX_AVATAR_BASE_URL = "https://avatars.yandex.net/get-yapic"
+AVATAR_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")
+AVATAR_MIME_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"}
+MAX_AVATAR_BYTES = 1024 * 1024
+
+
+def valid_avatar_id(avatar_id):
+    return (
+        isinstance(avatar_id, str)
+        and len(avatar_id) <= 200
+        and AVATAR_ID_PATTERN.fullmatch(avatar_id) is not None
+    )
 
 
 @app.get("/")
@@ -33,6 +47,32 @@ def magic():
     if "yandex_user" not in session:
         return render_template("magic.html", user=None)
     return render_template("magic.html", user=session["yandex_user"])
+
+
+@app.get("/magic/avatar")
+def magic_avatar():
+    user = session.get("yandex_user")
+    avatar_id = user.get("avatar_id") if user else None
+    if not valid_avatar_id(avatar_id):
+        abort(404)
+
+    avatar_url = f"{YANDEX_AVATAR_BASE_URL}/{avatar_id}/islands-200"
+    try:
+        with urlopen(avatar_url, timeout=5) as response:
+            content_type = response.headers.get_content_type()
+            if content_type not in AVATAR_MIME_TYPES:
+                abort(502)
+            image = response.read(MAX_AVATAR_BYTES + 1)
+    except (OSError, HTTPException):
+        abort(502)
+
+    if not image or len(image) > MAX_AVATAR_BYTES:
+        abort(502)
+    return Response(
+        image,
+        mimetype=content_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/login/yandex")
@@ -87,11 +127,15 @@ def yandex_callback():
 
     if not profile.get("id"):
         abort(502, description="Яндекс не вернул идентификатор пользователя.")
-    session.clear()
-    session["yandex_user"] = {
+    user = {
         "id": profile["id"],
         "name": profile.get("display_name") or profile.get("login") or "Пользователь Яндекса",
     }
+    avatar_id = profile.get("default_avatar_id")
+    if profile.get("is_avatar_empty") is False and valid_avatar_id(avatar_id):
+        user["avatar_id"] = avatar_id
+    session.clear()
+    session["yandex_user"] = user
     return redirect(url_for("magic"))
 
 
